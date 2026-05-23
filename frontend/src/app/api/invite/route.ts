@@ -3,16 +3,32 @@ import dbConnect from "@/lib/db";
 import Invitation from "@/lib/models/Invitation";
 import Room from "@/lib/models/Room";
 
-// GET: Resolve a 6-character unique invitation code
+// GET: Resolve a 6-character unique invitation code or fetch activity logs for an email
 export async function GET(request: Request) {
   try {
     await dbConnect();
     const { searchParams } = new URL(request.url);
     const code = searchParams.get("code");
+    const email = searchParams.get("email");
+
+    if (email) {
+      const emailLower = email.toLowerCase().trim();
+      // Fetch latest 10 joining/invitation activities involving this user
+      const activities = await Invitation.find({
+        $or: [{ invitedEmail: emailLower }, { invitedBy: emailLower }]
+      })
+        .sort({ createdAt: -1 })
+        .limit(10);
+
+      return NextResponse.json({
+        success: true,
+        activities,
+      });
+    }
 
     if (!code) {
       return NextResponse.json(
-        { message: "Missing invitation code parameter." },
+        { message: "Missing invitation code or email parameter." },
         { status: 400 }
       );
     }

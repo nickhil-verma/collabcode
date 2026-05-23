@@ -80,8 +80,10 @@ export default function DashboardPage() {
   // Copy success indicator
   const [copiedId, setCopiedId] = React.useState<string | null>(null);
 
-  // Default collaborative rooms
+  // Collaborative rooms & dynamic activity history state
   const [rooms, setRooms] = React.useState<Room[]>([]);
+  const [activities, setActivities] = React.useState<any[]>([]);
+  const [isLoading, setIsLoading] = React.useState(true);
 
   // Hover state for interactive pie/donut slices
   const [hoveredIdx, setHoveredIdx] = React.useState<number | null>(null);
@@ -97,15 +99,17 @@ export default function DashboardPage() {
     }
   }, [toast]);
 
-  // Fetch persistent rooms from MongoDB on user load
+  // Fetch persistent rooms & dynamic activities from MongoDB on user load
   React.useEffect(() => {
     if (user) {
-      const fetchRooms = async () => {
+      const fetchData = async () => {
+        setIsLoading(true);
         try {
-          const res = await fetch(`/api/rooms?email=${encodeURIComponent(user.email)}`);
-          const data = await res.json();
-          if (res.ok && data.success) {
-            const mapped = data.rooms.map((r: any) => ({
+          // Fetch rooms
+          const roomsRes = await fetch(`/api/rooms?email=${encodeURIComponent(user.email)}`);
+          const roomsData = await roomsRes.json();
+          if (roomsRes.ok && roomsData.success) {
+            const mapped = roomsData.rooms.map((r: any) => ({
               id: r.id,
               name: r.name,
               language: r.language,
@@ -124,11 +128,20 @@ export default function DashboardPage() {
             }));
             setRooms(mapped);
           }
+
+          // Fetch activities
+          const activitiesRes = await fetch(`/api/invite?email=${encodeURIComponent(user.email)}`);
+          const activitiesData = await activitiesRes.json();
+          if (activitiesRes.ok && activitiesData.success) {
+            setActivities(activitiesData.activities || []);
+          }
         } catch (err) {
-          console.error("Error loading rooms:", err);
+          console.error("Error loading dashboard details:", err);
+        } finally {
+          setIsLoading(false);
         }
       };
-      fetchRooms();
+      fetchData();
     }
   }, [user]);
 
@@ -227,6 +240,19 @@ export default function DashboardPage() {
         throw new Error(data.message || "Failed to save room.");
       }
 
+      // Generate a joining invitation log in parallel for creator so it lists in activities immediately
+      await fetch("/api/invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          roomId: newId,
+          roomName: newRoomName.trim(),
+          invitedEmail: user?.email,
+          invitedBy: user?.email,
+          status: "accepted"
+        })
+      });
+
       const newRoom: Room = {
         id: newId,
         name: newRoomName.trim(),
@@ -247,6 +273,21 @@ export default function DashboardPage() {
       };
 
       setRooms((prev) => [newRoom, ...prev]);
+      
+      // Update activities locally
+      setActivities((prev) => [
+        {
+          roomId: newId,
+          roomName: newRoomName.trim(),
+          invitedEmail: user?.email || "",
+          invitedBy: user?.email || "",
+          code: "CREATR",
+          status: "accepted",
+          createdAt: new Date().toISOString()
+        },
+        ...prev
+      ]);
+
       setCreateOpen(false);
       setNewRoomName("");
       toast(`Room "${newRoom.name}" initialized and saved to database!`, "success");
@@ -294,7 +335,7 @@ export default function DashboardPage() {
 
     // Otherwise, treat as a direct room UUID
     const existingRoom = rooms.find((r) => r.id === searchId);
-    toast("Establishing WebRTC connection stream...", "success");
+    toast("Establishing Live connection stream...", "success");
 
     setTimeout(() => {
       router.push(`/room/${searchId}?lang=${existingRoom?.language || "javascript"}&name=${encodeURIComponent(existingRoom?.name || "Collaborative Session")}`);
@@ -309,15 +350,8 @@ export default function DashboardPage() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  if (!user) {
-    return (
-      <div className="min-h-screen bg-zinc-950 flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-10 w-10 border-4 border-brand-orange border-t-transparent rounded-full animate-spin" />
-          <p className="text-zinc-450 font-semibold text-xs tracking-wider uppercase">Loading Workspace Session...</p>
-        </div>
-      </div>
-    );
+  if (!user || isLoading) {
+    return <DashboardSkeleton />;
   }
 
   return (
@@ -356,7 +390,7 @@ export default function DashboardPage() {
         
         {/* Left Side Panel: Room Workspace List */}
         <div className="w-full lg:w-80 flex flex-col gap-6 shrink-0">
-          <Card className="glass-panel shadow-sm">
+          <Card className="glass-panel shadow-sm border border-zinc-800/85 hover:border-zinc-800/95 transition-all">
             <CardHeader className="pb-4">
               <CardTitle className="text-md font-extrabold flex items-center gap-2 text-white">
                 <Code2 className="h-4 w-4 text-brand-orange" /> Collaborative Rooms
@@ -368,19 +402,19 @@ export default function DashboardPage() {
             <CardContent className="space-y-3">
               {/* Quick Actions */}
               <div className="grid grid-cols-2 gap-3 pb-3 border-b border-zinc-800/80">
-                <Button variant="primary" size="sm" className="gap-1.5 text-xs font-bold bg-brand-orange text-white hover:bg-brand-orange/95 border-none shadow-xs cursor-pointer" onClick={() => setCreateOpen(true)}>
+                <Button variant="primary" size="sm" className="gap-1.5 text-xs font-bold bg-brand-orange text-white hover:bg-brand-orange/95 border-none shadow-xs cursor-pointer rounded-lg py-2" onClick={() => setCreateOpen(true)}>
                   <Plus className="h-3.5 w-3.5" /> Create
                 </Button>
-                <Button variant="secondary" size="sm" className="gap-1.5 text-xs font-bold bg-zinc-900 text-zinc-200 hover:bg-zinc-800 border border-zinc-800 shadow-xs cursor-pointer" onClick={() => setJoinOpen(true)}>
+                <Button variant="secondary" size="sm" className="gap-1.5 text-xs font-bold bg-zinc-900 text-zinc-200 hover:bg-zinc-800 border border-zinc-800 shadow-xs cursor-pointer rounded-lg py-2" onClick={() => setJoinOpen(true)}>
                   <LogIn className="h-3.5 w-3.5 text-brand-orange" /> Join
                 </Button>
               </div>
 
               {/* Collaborative Room List */}
-              <div className="space-y-2 mt-2 max-h-[300px] overflow-y-auto pr-1">
+              <div className="space-y-2 mt-2 max-h-[350px] overflow-y-auto pr-1">
                 {rooms.length === 0 ? (
-                  <div className="text-center py-8 text-zinc-400 text-xs font-medium">
-                    No active rooms. Create a new room to get started!
+                  <div className="text-center py-12 text-zinc-550 text-xs font-semibold">
+                    No active rooms. Create or join one to begin coding!
                   </div>
                 ) : (
                   rooms.map((room) => (
@@ -415,7 +449,7 @@ export default function DashboardPage() {
                           {room.people?.map((person, idx) => (
                             <div
                               key={person.email || idx}
-                              title={`${person.username} (${person.role === "creator" ? "Host" : "Collaborator"}) - ${person.email}`}
+                              title={`${person.username} (${person.role === "creator" ? "Host" : "Collaborator"})`}
                               className="inline-flex items-center justify-center h-5 w-5 rounded-full ring-2 ring-zinc-950 text-[8px] font-extrabold text-white border border-zinc-800/60 hover:scale-125 hover:z-10 transition-all cursor-default"
                               style={{ backgroundColor: getRandomHexColor(person.username) }}
                             >
@@ -449,7 +483,7 @@ export default function DashboardPage() {
         <div className="flex-1 flex flex-col gap-6">
           {/* Quick Metrics Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <Card className="glass-panel p-4 flex items-center justify-between shadow-sm hover:border-green-500/20 transition-all duration-200">
+            <Card className="glass-panel p-4 flex items-center justify-between shadow-sm hover:border-green-500/20 transition-all duration-200 border border-zinc-800/80">
               <div>
                 <p className="text-[10px] font-bold text-zinc-450 uppercase tracking-wider">Sync State</p>
                 <p className="text-lg font-bold text-zinc-200 mt-1">WS Connected</p>
@@ -459,7 +493,7 @@ export default function DashboardPage() {
               </div>
             </Card>
  
-            <Card className="glass-panel p-4 flex items-center justify-between shadow-sm hover:border-brand-orange/20 transition-all duration-200">
+            <Card className="glass-panel p-4 flex items-center justify-between shadow-sm hover:border-brand-orange/20 transition-all duration-200 border border-zinc-800/80">
               <div>
                 <p className="text-[10px] font-bold text-zinc-450 uppercase tracking-wider">Code Notebooks</p>
                 <p className="text-lg font-bold text-zinc-200 mt-1">{rooms.length} Channels</p>
@@ -469,7 +503,7 @@ export default function DashboardPage() {
               </div>
             </Card>
  
-            <Card className="glass-panel p-4 flex items-center justify-between shadow-sm hover:border-purple-500/20 transition-all duration-200">
+            <Card className="glass-panel p-4 flex items-center justify-between shadow-sm hover:border-purple-500/20 transition-all duration-200 border border-zinc-800/80">
               <div>
                 <p className="text-[10px] font-bold text-zinc-450 uppercase tracking-wider">Lines of Code</p>
                 <p className="text-lg font-bold text-zinc-200 mt-1">{totalLinesOfCode.toLocaleString()} Lines</p>
@@ -484,7 +518,7 @@ export default function DashboardPage() {
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 flex-1 items-stretch">
             
             {/* Interactive SVG Donut Chart Card */}
-            <Card className="glass-panel flex flex-col shadow-sm">
+            <Card className="glass-panel flex flex-col shadow-sm border border-zinc-800/80">
               <CardHeader className="pb-4">
                 <CardTitle className="text-md font-extrabold flex items-center gap-2 text-white">
                   <span className="inline-block w-2.5 h-2.5 rounded-full bg-brand-orange animate-pulse" /> Language Distribution
@@ -537,7 +571,7 @@ export default function DashboardPage() {
                               onMouseLeave={() => setHoveredIdx(null)}
                               className="transition-all duration-300 cursor-pointer origin-center"
                               style={{
-                                filter: isHovered ? `drop-shadow(0 0 5px ${slice.fill}80)` : "none",
+                                  filter: isHovered ? `drop-shadow(0 0 8px ${slice.fill}B3)` : "none",
                               }}
                             />
                           );
@@ -578,7 +612,7 @@ export default function DashboardPage() {
                 {/* Legend Panel */}
                 <div className="flex-1 w-full flex flex-col justify-center gap-2">
                   {rooms.length === 0 ? (
-                    <div className="text-zinc-500 text-xs font-semibold text-center py-4">
+                    <div className="text-zinc-550 text-xs font-semibold text-center py-4">
                       Create active channels to populate language charts.
                     </div>
                   ) : (
@@ -609,47 +643,65 @@ export default function DashboardPage() {
               </CardContent>
             </Card>
 
-            {/* Active Workspace History Feed */}
-            <Card className="glass-panel flex flex-col shadow-sm">
+            {/* Dynamic Activity History Feed */}
+            <Card className="glass-panel flex flex-col shadow-sm border border-zinc-800/80">
               <CardHeader className="pb-4">
                 <CardTitle className="text-md font-extrabold flex items-center gap-2 text-white">
                   <Clock className="h-4 w-4 text-brand-orange animate-pulse" /> Collaboration Feed
                 </CardTitle>
                 <CardDescription className="text-zinc-450 font-medium">Recent development logs across your collaborative sync channels.</CardDescription>
               </CardHeader>
-              <CardContent className="flex-1 flex flex-col justify-between overflow-hidden">
+              <CardContent className="flex-1 flex flex-col justify-between overflow-y-auto max-h-[350px] pr-1">
                 <div className="space-y-3.5 text-left">
-                  
-                  <div className="flex gap-4 p-3 rounded-lg bg-zinc-900/40 border border-zinc-800/80 hover:border-zinc-700 transition-colors shadow-xs">
-                    <div className="h-2 w-2 rounded-full bg-brand-orange mt-1.5 shrink-0" />
-                    <div>
-                      <p className="text-xs font-bold text-zinc-200">
-                        User <span className="text-brand-orange">NK (Nikhil Kumar)</span> merged state changes inside <span className="underline cursor-pointer font-bold">Main Team Workspace</span>
-                      </p>
-                      <p className="text-[10px] text-zinc-450 font-semibold mt-1">2 minutes ago • TypeScript • 44 lines modified</p>
+                  {activities.length === 0 ? (
+                    <div className="text-center py-12 text-zinc-550 text-xs font-semibold">
+                      No recent activities recorded. Create or join rooms to generate activity logs!
                     </div>
-                  </div>
+                  ) : (
+                    activities.map((act) => {
+                      const isCreator = act.invitedBy.toLowerCase().trim() === user.email.toLowerCase().trim();
+                      const timeStr = formatDate(act.createdAt);
+                      
+                      let title = "";
+                      let detail = "";
+                      let dotColor = "bg-brand-orange";
 
-                  <div className="flex gap-4 p-3 rounded-lg bg-zinc-900/40 border border-zinc-800/80 hover:border-zinc-700 transition-colors shadow-xs">
-                    <div className="h-2 w-2 rounded-full bg-purple-500 mt-1.5 shrink-0" />
-                    <div>
-                      <p className="text-xs font-bold text-zinc-200">
-                        Collaborative conflict resolution synced inside <span className="underline cursor-pointer font-bold">Algorithm Optimization Sandbox</span>
-                      </p>
-                      <p className="text-[10px] text-zinc-450 font-semibold mt-1">15 minutes ago • Python • yjs-CRDT algorithm</p>
-                    </div>
-                  </div>
+                      if (isCreator) {
+                        if (act.invitedEmail.toLowerCase().trim() === user.email.toLowerCase().trim()) {
+                          title = `You created and initialized "${act.roomName}"`;
+                          detail = `Live workspace channel established • Code: ${act.code}`;
+                          dotColor = "bg-emerald-500";
+                        } else {
+                          title = `You invited ${act.invitedEmail.split("@")[0]} to "${act.roomName}"`;
+                          detail = `Pending collaborator sync • Status: ${act.status} • Code: ${act.code}`;
+                          dotColor = "bg-brand-orange";
+                        }
+                      } else {
+                        title = `${act.invitedBy.split("@")[0]} invited you to "${act.roomName}"`;
+                        detail = `Collaborative invite received • Status: ${act.status} • Code: ${act.code}`;
+                        dotColor = "bg-purple-500";
+                      }
 
-                  <div className="flex gap-4 p-3 rounded-lg bg-zinc-900/40 border border-zinc-800/80 hover:border-zinc-700 transition-colors shadow-xs">
-                    <div className="h-2 w-2 rounded-full bg-zinc-500 mt-1.5 shrink-0" />
-                    <div>
-                      <p className="text-xs font-bold text-zinc-300">
-                        Simulated WebSocket port upgrade active on <span className="text-zinc-400 font-mono">0.0.0.0:8080/health</span>
-                      </p>
-                      <p className="text-[10px] text-zinc-450 font-semibold mt-1">1 hour ago • WebSocket server listener online</p>
-                    </div>
-                  </div>
-
+                      return (
+                        <div
+                          key={act._id || act.code}
+                          onClick={() => router.push(`/room/${act.roomId}`)}
+                          className="flex gap-4 p-3 rounded-lg bg-zinc-900/40 border border-zinc-800/80 hover:border-brand-orange/40 hover:bg-zinc-900/70 transition-all duration-200 shadow-xs cursor-pointer group"
+                        >
+                          <div className={`h-2 w-2 rounded-full ${dotColor} mt-1.5 shrink-0 group-hover:scale-125 transition-transform`} />
+                          <div className="flex-1">
+                            <p className="text-xs font-bold text-zinc-200 group-hover:text-white transition-colors">
+                              {title}
+                            </p>
+                            <p className="text-[10px] text-zinc-450 font-semibold mt-1 flex items-center justify-between">
+                              <span>{detail}</span>
+                              <span className="text-zinc-500">{timeStr}</span>
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               </CardContent>
             </Card>
@@ -727,7 +779,113 @@ export default function DashboardPage() {
       </Dialog>
 
       {/* Footer bar */}
-      <footer className="relative z-10 w-full py-4 text-center border-t border-zinc-900 bg-zinc-950 text-[10px] text-zinc-500 font-semibold select-none">
+      <footer className="relative z-10 w-full py-4 text-center border-t border-zinc-900 bg-zinc-950 text-[10px] text-zinc-550 font-semibold select-none">
+        CollabCode IDE Dashboard. System architecture bound on WebSocket protocol feeds.
+      </footer>
+    </div>
+  );
+}
+
+// Gorgeous High-Fidelity Animated Skeleton Loading Component matching the layout structure exactly
+function DashboardSkeleton() {
+  return (
+    <div className="relative min-h-screen flex flex-col justify-between bg-zinc-950 text-zinc-300">
+      <div className="absolute inset-0 grid-bg grid-mask pointer-events-none z-0" />
+      
+      {/* Header bar Skeleton */}
+      <header className="relative z-10 w-full max-w-7xl mx-auto px-6 py-4 flex items-center justify-between border-b border-zinc-800/80 bg-zinc-950/70 backdrop-blur-md">
+        <div className="flex items-center gap-2">
+          <div className="h-8 w-8 bg-zinc-900 border border-zinc-850 rounded-lg animate-pulse" />
+          <div className="h-5 w-24 bg-zinc-850 rounded animate-pulse" />
+        </div>
+        <div className="flex items-center gap-4">
+          <div className="h-9 w-32 bg-zinc-900 border border-zinc-850 rounded-lg animate-pulse" />
+          <div className="h-8 w-8 bg-zinc-850 rounded-lg animate-pulse" />
+        </div>
+      </header>
+
+      {/* Main Skeleton Content */}
+      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-6 py-8 flex flex-col lg:flex-row gap-8">
+        
+        {/* Left Side Panel Skeleton: Rooms List */}
+        <div className="w-full lg:w-80 flex flex-col gap-6 shrink-0">
+          <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/20 p-5 space-y-4 shadow-sm backdrop-blur-md">
+            <div className="h-5 w-36 bg-zinc-800 rounded animate-pulse" />
+            <div className="h-3.5 w-full bg-zinc-850 rounded animate-pulse" />
+            <div className="grid grid-cols-2 gap-3 pt-2">
+              <div className="h-8 bg-zinc-800 rounded-lg animate-pulse" />
+              <div className="h-8 bg-zinc-800 rounded-lg animate-pulse" />
+            </div>
+            <div className="space-y-3 pt-4 border-t border-zinc-850/50">
+              <div className="h-20 bg-zinc-900/40 rounded-lg border border-zinc-800/50 animate-pulse" />
+              <div className="h-20 bg-zinc-900/40 rounded-lg border border-zinc-800/50 animate-pulse" />
+              <div className="h-20 bg-zinc-900/40 rounded-lg border border-zinc-800/50 animate-pulse" />
+            </div>
+          </div>
+        </div>
+
+        {/* Right Panel Skeleton */}
+        <div className="flex-1 flex flex-col gap-6">
+          {/* Metrics Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="rounded-xl border border-zinc-850 bg-zinc-900/25 p-5 h-20 flex items-center justify-between shadow-xs animate-pulse">
+              <div className="space-y-2">
+                <div className="h-2.5 w-16 bg-zinc-800 rounded" />
+                <div className="h-4.5 w-24 bg-zinc-800 rounded" />
+              </div>
+              <div className="h-9 w-9 bg-zinc-850 rounded-lg border border-zinc-800/60" />
+            </div>
+            <div className="rounded-xl border border-zinc-850 bg-zinc-900/25 p-5 h-20 flex items-center justify-between shadow-xs animate-pulse">
+              <div className="space-y-2">
+                <div className="h-2.5 w-24 bg-zinc-800 rounded" />
+                <div className="h-4.5 w-20 bg-zinc-800 rounded" />
+              </div>
+              <div className="h-9 w-9 bg-zinc-850 rounded-lg border border-zinc-800/60" />
+            </div>
+            <div className="rounded-xl border border-zinc-850 bg-zinc-900/25 p-5 h-20 flex items-center justify-between shadow-xs animate-pulse">
+              <div className="space-y-2">
+                <div className="h-2.5 w-20 bg-zinc-800 rounded" />
+                <div className="h-4.5 w-16 bg-zinc-800 rounded" />
+              </div>
+              <div className="h-9 w-9 bg-zinc-850 rounded-lg border border-zinc-800/60" />
+            </div>
+          </div>
+
+          {/* Cards Grid */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 flex-1 items-stretch">
+            {/* Chart Skeleton */}
+            <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/20 p-5 space-y-4 shadow-sm backdrop-blur-md h-96 flex flex-col justify-between">
+              <div className="space-y-2">
+                <div className="h-4 w-40 bg-zinc-800 rounded animate-pulse" />
+                <div className="h-3 w-64 bg-zinc-850 rounded animate-pulse" />
+              </div>
+              <div className="flex flex-col sm:flex-row items-center gap-6 justify-center flex-1 py-4">
+                <div className="h-36 w-36 rounded-full border-[10px] border-zinc-850 bg-transparent animate-pulse flex-shrink-0" />
+                <div className="w-full space-y-2 flex-1">
+                  <div className="h-8 bg-zinc-850 rounded animate-pulse" />
+                  <div className="h-8 bg-zinc-850 rounded animate-pulse" />
+                  <div className="h-8 bg-zinc-850 rounded animate-pulse" />
+                </div>
+              </div>
+            </div>
+
+            {/* Feed Skeleton */}
+            <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/20 p-5 space-y-4 shadow-sm backdrop-blur-md h-96 flex flex-col justify-between">
+              <div className="space-y-2">
+                <div className="h-4 w-36 bg-zinc-800 rounded animate-pulse" />
+                <div className="h-3 w-56 bg-zinc-850 rounded animate-pulse" />
+              </div>
+              <div className="flex-1 space-y-3 py-4">
+                <div className="h-14 bg-zinc-900/40 rounded-lg border border-zinc-850 animate-pulse" />
+                <div className="h-14 bg-zinc-900/40 rounded-lg border border-zinc-850 animate-pulse" />
+                <div className="h-14 bg-zinc-900/40 rounded-lg border border-zinc-850 animate-pulse" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <footer className="py-4 text-center border-t border-zinc-900 bg-zinc-950 text-[10px] text-zinc-650 font-semibold select-none">
         CollabCode IDE Dashboard. System architecture bound on WebSocket protocol feeds.
       </footer>
     </div>

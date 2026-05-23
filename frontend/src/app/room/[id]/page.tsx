@@ -160,10 +160,7 @@ function RoomContent() {
   }, [language]);
 
   // Simplified Active participants list
-  const [participants, setParticipants] = React.useState<Participant[]>([
-    { name: "Sofia Mendez", initials: "SM", color: "border-purple-500", status: "editing" },
-    { name: "Aarav Joshi", initials: "AJ", color: "border-emerald-500", status: "idle" },
-  ]);
+  const [participants, setParticipants] = React.useState<Participant[]>([]);
 
   // Client Session check
   React.useEffect(() => {
@@ -484,14 +481,47 @@ function RoomContent() {
         setParticipants(mappedParticipants);
       });
 
-      // Observe shared language metadata changes
+      // Observe shared language metadata changes and compile states across everyone in the room
       const yMap = doc.getMap("shared-metadata");
       yMap.observe(() => {
         if (yMap.has("language")) {
           const remoteLang = yMap.get("language") as string;
-          if (remoteLang && remoteLang !== language) {
+          if (remoteLang && remoteLang !== languageRef.current) {
             setLanguage(remoteLang);
           }
+        }
+        if (yMap.has("isRunning")) {
+          setIsRunning(yMap.get("isRunning") as boolean);
+        }
+        if (yMap.has("isTesting")) {
+          setIsTesting(yMap.get("isTesting") as boolean);
+        }
+        if (yMap.has("terminalOutput")) {
+          setTerminalOutput(yMap.get("terminalOutput") as string);
+        }
+        if (yMap.has("testResults")) {
+          const res = yMap.get("testResults") as string;
+          if (res) {
+            try {
+              setTestResults(JSON.parse(res));
+            } catch (e) {
+              setTestResults(null);
+            }
+          } else {
+            setTestResults(null);
+          }
+        }
+        if (yMap.has("activeConsoleTab")) {
+          const val = yMap.get("activeConsoleTab") as string;
+          if (val === "console" || val === "results" || val === "testcases") {
+            setActiveConsoleTab(val);
+          }
+        }
+        if (yMap.has("executionTime")) {
+          setExecutionTime(yMap.get("executionTime") as string);
+        }
+        if (yMap.has("activeResultIdx")) {
+          setActiveResultIdx(yMap.get("activeResultIdx") as number);
         }
       });
 
@@ -813,14 +843,31 @@ function RoomContent() {
       return;
     }
 
-    setIsRunning(true);
-    setActiveConsoleTab("console"); // Force switch to Stdout tab immediately
-    setTerminalOutput((prev) => prev + `\n[Compiler] Spawning dynamic runtime sandboxes via Gemini AI...\n`);
+    if (docRef.current) {
+      const yMap = docRef.current.getMap("shared-metadata");
+      docRef.current.transact(() => {
+        yMap.set("isRunning", true);
+        yMap.set("isTesting", false);
+        yMap.set("activeConsoleTab", "console");
+        yMap.set("terminalOutput", `\n[Compiler] Spawning dynamic runtime sandboxes via Gemini AI...\n`);
+        yMap.set("executionTime", "0.00s");
+      });
+    } else {
+      setIsRunning(true);
+      setActiveConsoleTab("console");
+      setTerminalOutput((prev) => prev + `\n[Compiler] Spawning dynamic runtime sandboxes via Gemini AI...\n`);
+      setExecutionTime("0.00s");
+    }
     
     let timerVal = 0.0;
     const interval = setInterval(() => {
       timerVal += 0.08;
-      setExecutionTime(timerVal.toFixed(2) + "s");
+      const tStr = timerVal.toFixed(2) + "s";
+      if (docRef.current) {
+        docRef.current.getMap("shared-metadata").set("executionTime", tStr);
+      } else {
+        setExecutionTime(tStr);
+      }
     }, 80);
 
     try {
@@ -837,27 +884,41 @@ function RoomContent() {
 
       const data = await response.json();
       clearInterval(interval);
-      setIsRunning(false);
+
+      if (docRef.current) {
+        const yMap = docRef.current.getMap("shared-metadata");
+        docRef.current.transact(() => {
+          yMap.set("isRunning", false);
+          yMap.set("terminalOutput", (yMap.get("terminalOutput") || "") + (data.output || "") + "\n");
+        });
+      } else {
+        setIsRunning(false);
+        setTerminalOutput((prev) => prev + (data.output || "") + "\n");
+      }
 
       if (!response.ok) {
         throw new Error(data.message || "Failed to execute code.");
       }
 
-      setTerminalOutput((prev) => prev + data.output + "\n");
-      
       // Parse compile output to draw squigglies in Monaco
-      parseAndHighlightError(data.output);
-      
-      if (data.isSimulated) {
-        toast("Code run completed (Simulated fallback)!", "info");
-      } else {
-        toast("Code run completed via Gemini compiler!", "success");
+      if (data.output) {
+        parseAndHighlightError(data.output);
       }
+      
+      toast("Code run completed via Gemini compiler!", "success");
 
     } catch (err: any) {
       clearInterval(interval);
-      setIsRunning(false);
-      setTerminalOutput((prev) => prev + `\n[Execution Error] ${err.message || "Something went wrong."}\n`);
+      if (docRef.current) {
+        const yMap = docRef.current.getMap("shared-metadata");
+        docRef.current.transact(() => {
+          yMap.set("isRunning", false);
+          yMap.set("terminalOutput", (yMap.get("terminalOutput") || "") + `\n[Execution Error] ${err.message || "Something went wrong."}\n`);
+        });
+      } else {
+        setIsRunning(false);
+        setTerminalOutput((prev) => prev + `\n[Execution Error] ${err.message || "Something went wrong."}\n`);
+      }
       toast(err.message || "Compilation failed.", "error");
     }
   };
@@ -875,15 +936,33 @@ function RoomContent() {
       return;
     }
 
-    setIsTesting(true);
-    setActiveConsoleTab("results");
-    setTestResults(null);
-    setActiveResultIdx(0);
+    if (docRef.current) {
+      const yMap = docRef.current.getMap("shared-metadata");
+      docRef.current.transact(() => {
+        yMap.set("isTesting", true);
+        yMap.set("isRunning", false);
+        yMap.set("activeConsoleTab", "results");
+        yMap.set("testResults", null);
+        yMap.set("activeResultIdx", 0);
+        yMap.set("executionTime", "0.00s");
+      });
+    } else {
+      setIsTesting(true);
+      setActiveConsoleTab("results");
+      setTestResults(null);
+      setActiveResultIdx(0);
+      setExecutionTime("0.00s");
+    }
     
     let timerVal = 0.0;
     const interval = setInterval(() => {
       timerVal += 0.08;
-      setExecutionTime(timerVal.toFixed(2) + "s");
+      const tStr = timerVal.toFixed(2) + "s";
+      if (docRef.current) {
+        docRef.current.getMap("shared-metadata").set("executionTime", tStr);
+      } else {
+        setExecutionTime(tStr);
+      }
     }, 80);
 
     try {
@@ -901,36 +980,62 @@ function RoomContent() {
 
       const data = await response.json();
       clearInterval(interval);
-      setIsTesting(false);
+
+      if (docRef.current) {
+        const yMap = docRef.current.getMap("shared-metadata");
+        docRef.current.transact(() => {
+          yMap.set("isTesting", false);
+          if (data.results) {
+            yMap.set("testResults", JSON.stringify(data.results));
+          } else if (data.output) {
+            yMap.set("testResults", JSON.stringify([{
+              id: testCases[0]?.id || "1",
+              status: "Runtime Error",
+              stdout: data.output,
+              stderr: "Compiler/runtime errors occurred.",
+              actualOutput: data.output,
+              expectedOutput: testCases[0]?.expectedOutput || ""
+            }]));
+          }
+        });
+      } else {
+        setIsTesting(false);
+        if (data.results) {
+          setTestResults(data.results);
+        } else if (data.output) {
+          setTestResults([{
+            id: testCases[0]?.id || "1",
+            status: "Runtime Error",
+            stdout: data.output,
+            stderr: "Compiler/runtime errors occurred.",
+            actualOutput: data.output,
+            expectedOutput: testCases[0]?.expectedOutput || ""
+          }]);
+        }
+      }
 
       if (!response.ok) {
         throw new Error(data.message || "Failed to execute test cases.");
       }
 
-      if (data.results) {
-        setTestResults(data.results);
-        const allPassed = data.results.every((r: any) => r.status === "Accepted");
-        if (allPassed) {
-          toast("Accepted! All test cases passed! ✅", "success");
-        } else {
-          toast("Wrong Answer or Runtime Error in test cases. ❌", "error");
-        }
-      } else if (data.output) {
-        // If simulated returned a plain string but put it inside results fallback
-        setTestResults([{
-          id: testCases[0]?.id || "1",
-          status: "Runtime Error",
-          stdout: data.output,
-          stderr: "Mismatched results structure.",
-          actualOutput: data.output,
-          expectedOutput: testCases[0]?.expectedOutput || ""
-        }]);
-        toast("Execution completed with compilation errors. ❌", "error");
+      const resultsToCheck = data.results || [];
+      const allPassed = resultsToCheck.length > 0 && resultsToCheck.every((r: any) => r.status === "Accepted");
+      if (allPassed) {
+        toast("Accepted! All test cases passed! ✅", "success");
+      } else {
+        toast("Wrong Answer or Runtime Error in test cases. ❌", "error");
       }
 
     } catch (err: any) {
       clearInterval(interval);
-      setIsTesting(false);
+      if (docRef.current) {
+        const yMap = docRef.current.getMap("shared-metadata");
+        docRef.current.transact(() => {
+          yMap.set("isTesting", false);
+        });
+      } else {
+        setIsTesting(false);
+      }
       toast(err.message || "Test execution failed.", "error");
     }
   };
