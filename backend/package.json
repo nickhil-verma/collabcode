@@ -1,0 +1,19 @@
+{
+  "name": "collab-editor-backend",
+  "version": "1.0.0",
+  "description": "Minimalist, high-performance real-time WebSocket backend server for collaborative code editor using Yjs",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "ws": "^8.17.0",
+    "yjs": "^13.6.15",
+    "y-websocket": "^2.0.4"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "private": true
+}

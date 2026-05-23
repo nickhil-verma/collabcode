@@ -1,0 +1,128 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-brand-orange: #FF5722;
+  --color-brand-black: #0A0A0A;
+  --color-brand-zinc-card: rgba(24, 24, 27, 0.4);
+  --color-brand-border: rgba(39, 39, 42, 0.5);
+  
+  --animate-pulse-slow: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+:root {
+  --background: #0A0A0A;
+  --foreground: #F4F4F5;
+  --card: rgba(24, 24, 27, 0.4);
+  --card-foreground: #F4F4F5;
+  --popover: #09090B;
+  --popover-foreground: #F4F4F5;
+  --primary: #FF5722;
+  --primary-foreground: #FFFFFF;
+  --secondary: #18181B;
+  --secondary-foreground: #F4F4F5;
+  --muted: #18181B;
+  --muted-foreground: #A1A1AA;
+  --accent: #FF5722;
+  --accent-foreground: #FFFFFF;
+  --destructive: #EF4444;
+  --destructive-foreground: #FFFFFF;
+  --border: rgba(39, 39, 42, 0.5);
+  --input: #18181B;
+  --ring: #FF5722;
+  
+  --radius: 0.75rem;
+}
+
+* {
+  border-color: var(--border);
+  box-sizing: border-box;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: 'Outfit', 'Inter', sans-serif;
+  overflow-x: hidden;
+}
+
+/* Premium Dark Glassmorphism Classes */
+.glass-panel {
+  background: rgba(10, 10, 10, 0.5);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(39, 39, 42, 0.5);
+  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.2);
+}
+
+.glass-panel-hover {
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.glass-panel-hover:hover {
+  background: rgba(24, 24, 27, 0.6);
+  border-color: rgba(255, 87, 34, 0.3);
+  box-shadow: 0 10px 30px rgba(255, 87, 34, 0.15);
+}
+
+/* Premium Dark Grid Background with Masking */
+.grid-bg {
+  background-size: 40px 40px;
+  background-image: 
+    linear-gradient(to right, rgba(39, 39, 42, 0.3) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(39, 39, 42, 0.3) 1px, transparent 1px);
+}
+
+.grid-mask {
+  mask-image: radial-gradient(circle at 50% 50%, black 80%, transparent 100%);
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, black 80%, transparent 100%);
+}
+
+/* Monaco Custom Remote Cursor styling (Yjs state sync simulation) */
+.yRemoteSelection {
+  background-color: rgba(255, 87, 34, 0.15) !important;
+}
+
+.yRemoteSelectionHead {
+  position: absolute;
+  border-left: 2px solid #FF5722 !important;
+  border-top: 2px solid #FF5722 !important;
+  border-bottom: 2px solid #FF5722 !important;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.yRemoteSelectionHead::after {
+  content: attr(data-username);
+  position: absolute;
+  top: -16px;
+  left: -2px;
+  font-size: 9px;
+  font-family: 'Inter', system-ui, sans-serif;
+  font-weight: 600;
+  background: #FF5722;
+  color: white;
+  padding: 1px 4px;
+  border-radius: 3px;
+  white-space: nowrap;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+  z-index: 1000;
+}
+
+/* Custom Scrollbar Styles for Developer aesthetic */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0A0A0A;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #27272A;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #FF5722;
+}
